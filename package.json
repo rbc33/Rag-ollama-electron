@@ -1,0 +1,44 @@
+{
+  "name": "electron-rag-app",
+  "version": "1.0.0",
+  "description": "Electron RAG app with React and LangChain",
+  "main": "dist-electron/main.js",
+  "homepage": "./",
+  "scripts": {
+    "dev": "concurrently \"npm run dev:react\" \"wait-on http://localhost:3000 && npm run dev:electron\"",
+    "dev:electron": "tsc -p electron-tsconfig.json && NODE_ENV=development electron .",
+    "dev:react": "vite",
+    "build": "npm run build:react && npm run build:electron",
+    "build:react": "vite build",
+    "build:electron": "tsc -p electron-tsconfig.json",
+    "dist": "npm run build && electron-builder",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@langchain/classic": "^1.0.5",
+    "@langchain/community": "^1.0.6",
+    "@langchain/core": "^1.1.2",
+    "@langchain/ollama": "^1.0.3",
+    "@langchain/textsplitters": "^1.0.1",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "concurrently": "^9.2.1",
+    "electron": "^39.2.5",
+    "electron-builder": "^26.0.12",
+    "langchain": "^1.1.3",
+    "mammoth": "^1.11.0",
+    "pdf-parse": "^2.4.5",
+    "react": "^19.2.1",
+    "react-dom": "^19.2.1",
+    "typescript": "^5.9.3",
+    "wait-on": "^9.0.3"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.1.1",
+    "vite": "^7.2.6"
+  }
+}
