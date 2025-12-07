@@ -3,31 +3,86 @@ import { OllamaEmbeddings } from '@langchain/ollama';
 import { MemoryVectorStore } from '@langchain/classic/vectorstores/memory';
 import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
 import { RetrievalQAChain } from '@langchain/classic/chains';
-import { PDFParse } from 'pdf-parse';
+import * as pdfjs from 'pdfjs-dist';
 import * as mammoth from 'mammoth';
+
+// Configurar el worker de PDF.js explícitamente
+// Usamos un CDN para asegurar que el worker esté disponible en el navegador
+pdfjs.GlobalWorkerOptions.workerSrc =
+  'https://unpkg.com/pdfjs-dist@' + pdfjs.version + '/build/pdf.worker.min.mjs';
 
 class RAGService {
   private vectorStore: MemoryVectorStore | null = null;
   private chain: RetrievalQAChain | null = null;
   private embeddingModel: string;
   private llmModel: string;
+  private baseUrl: string = 'http://localhost:11434';
+  private k: number = 4;
+  private searchtype: 'mmr' | 'similarity' = 'similarity';
 
-  constructor(embeddingModel: string = 'nomic-embed-text', llmModel: string = 'llama2') {
+  constructor(
+    embeddingModel: string = 'nomic-embed-text',
+    llmModel: string = 'llama2'
+  ) {
     this.embeddingModel = embeddingModel;
     this.llmModel = llmModel;
   }
 
+  getK(): number {
+    return this.k;
+  }
+  setK(k: number): void {
+    this.k = k;
+  }
+  getSearchType(): string {
+    return this.searchtype;
+  }
+  setSearchType(searchtype: 'mmr' | 'similarity'): void {
+    this.searchtype = searchtype;
+  }
+
+  getBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  setBaseUrl(baseUrl: string): void {
+    this.baseUrl = baseUrl;
+  }
+
+  private async extractTextFromPDF(file: File): Promise<string> {
+    const buffer = await file.arrayBuffer();
+    const loadingTask = pdfjs.getDocument({
+      data: new Uint8Array(buffer),
+      useSystemFonts: true,
+    });
+
+    const pdfDocument = await loadingTask.promise;
+    let fullText = '';
+
+    for (let i = 1; i <= pdfDocument.numPages; i++) {
+      const page = await pdfDocument.getPage(i);
+      const textContent = await page.getTextContent();
+      const pageText = textContent.items.map((item: any) => item.str).join(' ');
+      fullText += pageText + '\n\n';
+    }
+
+    return fullText;
+  }
+
   async loadDocument(file: File): Promise<void> {
+    let docs: any[] = [];
     let text = '';
 
     if (file.type === 'application/pdf') {
+      text = await this.extractTextFromPDF(file);
+    } else if (
+      file.type ===
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    ) {
       const buffer = await file.arrayBuffer();
-      const parser = new PDFParse(Buffer.from(buffer));
-      const data = await parser.getText();
-      text = data.text;
-    } else if (file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-      const buffer = await file.arrayBuffer();
-      const result = await mammoth.extractRawText({ buffer: Buffer.from(buffer) });
+      const result = await mammoth.extractRawText({
+        buffer: Buffer.from(buffer),
+      });
       text = result.value;
     } else if (file.type === 'text/plain') {
       text = await file.text();
@@ -35,17 +90,26 @@ class RAGService {
       throw new Error('Unsupported file type');
     }
 
-    // Split text into chunks
-    const textSplitter = new RecursiveCharacterTextSplitter({
-      chunkSize: 1000,
-      chunkOverlap: 200,
-    });
-    const docs = await textSplitter.createDocuments([text]);
+    if (docs.length === 0 && text) {
+      // Split text into chunks if not already done (e.g. for non-PDFs)
+      const textSplitter = new RecursiveCharacterTextSplitter({
+        chunkSize: 1000,
+        chunkOverlap: 200,
+      });
+      docs = await textSplitter.createDocuments([text]);
+    } else if (docs.length > 0) {
+      // If docs were loaded (PDF), we might still want to split them if pages are large
+      const textSplitter = new RecursiveCharacterTextSplitter({
+        chunkSize: 1000,
+        chunkOverlap: 200,
+      });
+      docs = await textSplitter.splitDocuments(docs);
+    }
 
     // Create embeddings
     const embeddings = new OllamaEmbeddings({
       model: this.embeddingModel,
-      baseUrl: 'http://localhost:11434', // default Ollama URL
+      baseUrl: this.baseUrl,
     });
 
     // Create vector store
@@ -54,10 +118,16 @@ class RAGService {
     // Create chain
     const model = new Ollama({
       model: this.llmModel,
-      baseUrl: 'http://localhost:11434',
+      baseUrl: this.baseUrl,
     });
 
-    this.chain = RetrievalQAChain.fromLLM(model, this.vectorStore.asRetriever());
+    this.chain = RetrievalQAChain.fromLLM(
+      model,
+      this.vectorStore.asRetriever({
+        searchType: this.searchtype,
+        k: this.k,
+      })
+    );
   }
 
   async query(question: string): Promise<string> {
@@ -81,9 +151,12 @@ class RAGService {
     this.llmModel = llmModel;
   }
 
-  async getAvailableModels(): Promise<{ embeddings: string[], llms: string[] }> {
+  async getAvailableModels(): Promise<{
+    embeddings: string[];
+    llms: string[];
+  }> {
     try {
-      const response = await fetch('http://localhost:11434/api/tags');
+      const response = await fetch(`${this.baseUrl}/api/tags`);
       const data = await response.json();
       const models = data.models || [];
 
@@ -93,7 +166,11 @@ class RAGService {
 
       models.forEach((model: any) => {
         const name = model.name;
-        if (name.includes('embed') || name.includes('nomic') || name.includes('text-embedding')) {
+        if (
+          name.includes('embed') ||
+          name.includes('nomic') ||
+          name.includes('text-embedding')
+        ) {
           embeddings.push(name);
         } else {
           llms.push(name);

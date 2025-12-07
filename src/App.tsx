@@ -1,22 +1,38 @@
-import React, { useState, useEffect } from 'react';
-import './App.css';
+import React, { useEffect, useState } from 'react';
+import Modal from 'react-modal';
+import Chat from './components/Chat';
+import Settings from './components/Settings';
+import ToggleTheme from './components/ToggleTheme';
 import { ragService } from './ragService';
+
+Modal.setAppElement('#root');
 
 function App() {
   const [file, setFile] = useState<File | null>(null);
-  const [query, setQuery] = useState('');
+
+  const [promt, setPromt] = useState('');
   const [loading, setLoading] = useState(false);
   const [embeddingModel, setEmbeddingModel] = useState('nomic-embed-text');
   const [llmModel, setLlmModel] = useState('llama2');
-  const [availableModels, setAvailableModels] = useState<{ embeddings: string[], llms: string[] }>({ embeddings: [], llms: [] });
+  const [availableModels, setAvailableModels] = useState<{
+    embeddings: string[];
+    llms: string[];
+  }>({ embeddings: [], llms: [] });
   const [loadingModels, setLoadingModels] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(() => {
     const saved = localStorage.getItem('darkMode');
     return saved ? JSON.parse(saved) : false;
   });
-  const [chatHistory, setChatHistory] = useState<Array<{question: string, answer: string, timestamp: Date}>>(() => {
+  const [chatHistory, setChatHistory] = useState<
+    Array<{ question: string; answer: string; timestamp: Date }>
+  >(() => {
     const saved = localStorage.getItem('chatHistory');
-    return saved ? JSON.parse(saved).map((item: any) => ({...item, timestamp: new Date(item.timestamp)})) : [];
+    return saved
+      ? JSON.parse(saved).map((item: any) => ({
+          ...item,
+          timestamp: new Date(item.timestamp),
+        }))
+      : [];
   });
 
   const loadModels = async () => {
@@ -26,7 +42,10 @@ function App() {
       setAvailableModels(models);
 
       // Set default models if available
-      if (models.embeddings.length > 0 && !models.embeddings.includes(embeddingModel)) {
+      if (
+        models.embeddings.length > 0 &&
+        !models.embeddings.includes(embeddingModel)
+      ) {
         setEmbeddingModel(models.embeddings[0]);
       }
       if (models.llms.length > 0 && !models.llms.includes(llmModel)) {
@@ -47,19 +66,17 @@ function App() {
 
   useEffect(() => {
     localStorage.setItem('darkMode', JSON.stringify(isDarkMode));
-    // Aplicar la clase dark al body para que las variables CSS globales funcionen
+    // Aplicar la clase dark al html para que Tailwind funcione correctamente
     if (isDarkMode) {
-      document.body.classList.add('dark');
+      document.documentElement.classList.add('dark');
     } else {
-      document.body.classList.remove('dark');
+      document.documentElement.classList.remove('dark');
     }
   }, [isDarkMode]);
 
   useEffect(() => {
     localStorage.setItem('chatHistory', JSON.stringify(chatHistory));
   }, [chatHistory]);
-
-
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = event.target.files?.[0];
@@ -68,17 +85,46 @@ function App() {
     }
   };
 
-  const addToHistory = (question: string, answer: string) => {
-    const newEntry = { question, answer, timestamp: new Date() };
-    setChatHistory(prev => [...prev, newEntry]);
+  const abortControllerRef = React.useRef<AbortController | null>(null);
+
+  const handleStop = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+      setLoading(false);
+
+      // Explicitly mark the last message as stopped so it doesn't show as loading later
+      setChatHistory(prev =>
+        prev.map((entry, index) => {
+          if (index === prev.length - 1 && !entry.answer) {
+            return { ...entry, answer: 'Stopped by user.' };
+          }
+          return entry;
+        })
+      );
+    }
   };
 
-
-
   const handleQuery = async () => {
-    if (!query.trim()) return;
+    const currentQuery = promt;
+    if (!currentQuery.trim()) return;
 
+    setPromt('');
     setLoading(true);
+
+    // Create new AbortController
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    // Add pending entry
+    setChatHistory(prev => [
+      ...prev,
+      { question: currentQuery, answer: '', timestamp: new Date() },
+    ]);
+
     try {
       let result: string;
 
@@ -87,7 +133,12 @@ function App() {
         if (!ragService.isReady()) {
           await ragService.loadDocument(file);
         }
-        result = await ragService.query(query);
+        // Check abort after long operation
+        if (controller.signal.aborted)
+          throw new DOMException('Aborted', 'AbortError');
+
+        // TODO: Pass signal to ragService if supported
+        result = await ragService.query(currentQuery);
       } else {
         // Usar Ollama directamente sin RAG, manteniendo el contexto de la conversación
         const conversationContext = chatHistory
@@ -96,20 +147,24 @@ function App() {
           .join('\n\n');
 
         const fullPrompt = conversationContext
-          ? `${conversationContext}\n\nHuman: ${query}\nAssistant:`
-          : query;
+          ? `${conversationContext}\n\nHuman: ${currentQuery}\nAssistant:`
+          : currentQuery;
 
-        const ollamaResponse = await fetch('http://localhost:11434/api/generate', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model: llmModel,
-            prompt: fullPrompt,
-            stream: false,
-          }),
-        });
+        const ollamaResponse = await fetch(
+          `${ragService.getBaseUrl()}/api/generate`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              model: llmModel,
+              prompt: fullPrompt,
+              stream: false,
+            }),
+            signal: controller.signal,
+          }
+        );
 
         if (!ollamaResponse.ok) {
           throw new Error('Failed to get response from Ollama');
@@ -119,179 +174,169 @@ function App() {
         result = data.response;
       }
 
-      addToHistory(query, result);
+      // Check abort before updating state
+      if (controller.signal.aborted) return;
+
+      // Update the last entry with the answer
+      setChatHistory(prev =>
+        prev.map((entry, index) => {
+          if (index === prev.length - 1) {
+            return { ...entry, answer: result };
+          }
+          return entry;
+        })
+      );
     } catch (error) {
-      const errorMessage = `Error: ${error instanceof Error ? error.message : 'Unknown error'}`;
-      addToHistory(query, errorMessage);
+      if (error instanceof Error && error.name === 'AbortError') {
+        // Request was aborted, do update history with "Stopped" message or just leave it
+        setChatHistory(prev =>
+          prev.map((entry, index) => {
+            if (index === prev.length - 1 && !entry.answer) {
+              return { ...entry, answer: 'Stopped by user.' };
+            }
+            return entry;
+          })
+        );
+      } else {
+        // Check if this error belongs to the current request
+        if (abortControllerRef.current !== controller) return;
+
+        const errorMessage = `Error: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`;
+        setChatHistory(prev =>
+          prev.map((entry, index) => {
+            if (index === prev.length - 1) {
+              return { ...entry, answer: errorMessage };
+            }
+            return entry;
+          })
+        );
+      }
     } finally {
-      setLoading(false);
+      if (abortControllerRef.current === controller) {
+        // Only clear loading if we are the current controller (race condition check)
+        setLoading(false);
+        abortControllerRef.current = null;
+      }
     }
   };
 
   const toggleDarkMode = () => {
     setIsDarkMode(!isDarkMode);
+    console.log('Dark mode toggled:', !isDarkMode);
+    console.log('HTML classes:', document.documentElement.className);
   };
 
   return (
-    <div className="App">
-      <div className="header">
-        <h1>RAG Chat</h1>
-        <button className="theme-toggle" onClick={toggleDarkMode} title={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}>
-          {isDarkMode ? '☀️' : '🌙'}
-        </button>
+    <div className="min-h-screen flex flex-col transition-colors duration-300">
+      <div className="flex justify-between items-center p-4 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
+        <h1 className="text-xl font-semibold text-gray-900 dark:text-white m-0">
+          RAG Chat
+        </h1>
+        <div className="flex gap-2">
+          <Settings
+            availableModels={availableModels}
+            loadingModels={loadingModels}
+            loadModels={loadModels}
+            embeddingModel={embeddingModel}
+            setEmbeddingModel={setEmbeddingModel}
+            llmModel={llmModel}
+            setLlmModel={setLlmModel}
+          />
+          <ToggleTheme onChange={() => toggleDarkMode()} checked={isDarkMode} />
+        </div>
       </div>
 
-      <div className="chat-container">
-        <div className="chat-messages">
-          {chatHistory.length === 0 ? (
-            <div className="welcome-message">
-              <h2>Welcome to RAG Chat! 🤖</h2>
-              <p>Upload a document or start chatting directly with Ollama models.</p>
-              <div className="features">
-                <div className="feature">
-                  <span className="icon">📄</span>
-                  <span>Document Q&A</span>
-                </div>
-                <div className="feature">
-                  <span className="icon">💬</span>
-                  <span>Direct Chat</span>
-                </div>
-                <div className="feature">
-                  <span className="icon">🧠</span>
-                  <span>Context Memory</span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            chatHistory.map((entry, index) => (
-              <div key={index} className="message-group">
-                <div className="message user-message">
-                  <div className="message-avatar">👤</div>
-                  <div className="message-content">
-                    <div className="message-text">{entry.question}</div>
-                  </div>
-                </div>
-                <div className="message assistant-message">
-                  <div className="message-avatar">🤖</div>
-                  <div className="message-content">
-                    <div className="message-text">{entry.answer}</div>
-                    <div className="message-time">{entry.timestamp.toLocaleTimeString()}</div>
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-          {loading && (
-            <div className="message assistant-message loading">
-              <div className="message-avatar">🤖</div>
-              <div className="message-content">
-                <div className="typing-indicator">
-                  <span></span>
-                  <span></span>
-                  <span></span>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+      <Chat chatHistory={chatHistory} isLoading={loading} />
 
-        <div className="chat-input-container">
-          <div className="chat-input-wrapper">
-            <div className="input-toolbar">
-              <div className="toolbar-left">
-                <button
-                  className="attachment-btn"
-                  onClick={() => document.getElementById('file-input')?.click()}
-                  title="Attach document"
-                >
-                  📎
-                </button>
-                <input
-                  id="file-input"
-                  type="file"
-                  onChange={handleFileUpload}
-                  accept=".pdf,.txt,.docx"
-                  style={{ display: 'none' }}
-                />
-                {file && (
-                  <div className="file-indicator">
-                    <span className="file-name">{file.name}</span>
-                    <button
-                      className="remove-file"
-                      onClick={() => setFile(null)}
-                      title="Remove file"
-                    >
-                      ×
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="toolbar-center">
-                <div className="model-selectors">
-                  <div className="model-selector-group">
-                    <label className="model-label">Embedding:</label>
-                    <select
-                      value={embeddingModel}
-                      onChange={(e) => setEmbeddingModel(e.target.value)}
-                      className="model-select"
-                    >
-                      {availableModels.embeddings.map(model => (
-                        <option key={model} value={model}>{model}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="model-selector-group">
-                    <label className="model-label">LLM:</label>
-                    <select
-                      value={llmModel}
-                      onChange={(e) => setLlmModel(e.target.value)}
-                      className="model-select"
-                    >
-                      {availableModels.llms.map(model => (
-                        <option key={model} value={model}>{model}</option>
-                      ))}
-                    </select>
-                  </div>
+      <div className="border-t border-gray-200 dark:border-gray-700 py-5 bg-white dark:bg-gray-800 px-5">
+        <div className="max-w-full mx-auto">
+          <div className="flex items-center justify-between p-4 bg-gray-100 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl mb-4">
+            <div className="flex items-center gap-3">
+              <button
+                className="bg-transparent border border-gray-300 dark:border-gray-500 rounded-lg px-3 py-2 cursor-pointer text-lg transition-all duration-300 hover:bg-gray-200 dark:hover:bg-gray-600"
+                onClick={() => document.getElementById('file-input')?.click()}
+                title="Attach document"
+              >
+                📎
+              </button>
+              <input
+                id="file-input"
+                type="file"
+                onChange={handleFileUpload}
+                accept=".pdf,.txt,.docx"
+                className="hidden"
+              />
+              {file && (
+                <div className="flex items-center gap-2 bg-white dark:bg-gray-600 border border-gray-300 dark:border-gray-500 rounded-2xl px-3 py-1.5 text-sm text-gray-900 dark:text-white">
+                  <span className="max-w-48 overflow-hidden text-ellipsis whitespace-nowrap">
+                    {file.name}
+                  </span>
                   <button
-                    onClick={loadModels}
-                    disabled={loadingModels}
-                    className="refresh-models-btn"
-                    title="Refresh models"
+                    className="bg-transparent border-none text-red-500 cursor-pointer text-lg w-5 h-5 rounded-full flex items-center justify-center transition-colors duration-300 hover:bg-red-500 hover:text-white"
+                    onClick={() => setFile(null)}
+                    title="Remove file"
                   >
-                    {loadingModels ? '⟳' : '🔄'}
+                    ×
                   </button>
                 </div>
-              </div>
-
-              <div className="toolbar-right">
-                {/* Espacio para futuras opciones */}
-              </div>
+              )}
             </div>
 
-            <div className="input-main">
-              <textarea
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={file ? "Ask about the document..." : "Ask me anything..."}
-                className="chat-input"
-                rows={3}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleQuery();
-                  }
-                }}
-              />
-
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <label className="text-sm text-gray-900 dark:text-white font-medium whitespace-nowrap">
+                  LLM:
+                </label>
+                <select
+                  value={llmModel}
+                  onChange={e => setLlmModel(e.target.value)}
+                  className="bg-white dark:bg-gray-600 border border-gray-300 dark:border-gray-500 text-gray-900 dark:text-white text-sm cursor-pointer px-2.5 py-1.5 rounded-md transition-all duration-300 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/25 min-w-48"
+                >
+                  {availableModels.llms.map(model => (
+                    <option key={model} value={model}>
+                      {model}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <button
-                onClick={handleQuery}
-                disabled={!query.trim() || loading}
-                className="send-btn"
+                onClick={loadModels}
+                disabled={loadingModels}
+                className="bg-transparent border border-gray-300 dark:border-gray-500 text-gray-900 dark:text-white cursor-pointer px-2.5 py-1.5 rounded-md transition-all duration-300 hover:bg-gray-200 dark:hover:bg-green-600 hover:border-green-500 hover:text-green-600 disabled:opacity-50 disabled:cursor-not-allowed text-base ml-2"
+                title="Refresh models"
               >
-                {loading ? '⏳' : '📤'}
+                {loadingModels ? '⟳' : '🔄'}
               </button>
             </div>
+          </div>
+
+          <div className="flex items-end gap-3 bg-gray-100 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl p-4 min-h-20">
+            <textarea
+              value={promt}
+              onChange={e => setPromt(e.target.value)}
+              placeholder={
+                file ? 'Ask about the document...' : 'Ask me anything...'
+              }
+              className="flex-1 bg-transparent border-none text-gray-900 dark:text-white font-sans text-base resize-none outline-none min-h-12 max-h-80 overflow-y-auto leading-relaxed"
+              rows={3}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleQuery();
+                }
+              }}
+            />
+
+            <button
+              onClick={loading ? handleStop : handleQuery}
+              disabled={!promt.trim() && !loading}
+              className="bg-blue-500 text-white border-none rounded-full w-12 h-12 cursor-pointer flex items-center justify-center transition-all duration-300 hover:bg-blue-600 hover:scale-105 disabled:bg-gray-400 disabled:cursor-not-allowed disabled:scale-100 text-lg shrink-0"
+              title={loading ? 'Stop generation' : 'Send message'}
+            >
+              {loading ? '🟥' : '📤'}
+            </button>
           </div>
         </div>
       </div>
