@@ -82,7 +82,7 @@ const Settings = ({
         ⚙️
       </button>
       <Modal
-        className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-[50vw] h-[65vh] bg-white dark:bg-gray-800 p-5 rounded-lg overflow-y-auto"
+        className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-[50vw] h-[50vh] bg-gray-400 dark:bg-gray-800 p-5 rounded-lg overflow-y-auto"
         isOpen={modalIsOpen}
         onAfterOpen={afterOpenModal}
         onRequestClose={closeModal}
@@ -97,7 +97,7 @@ const Settings = ({
             <label>Base URL:</label>
             <br />
             <input
-              className="input mt-2"
+              className="input mt-2 bg-white dark:bg-[#1b2025]"
               value={baseUrl}
               onChange={handleChangeBaseUrl}
             />
@@ -118,7 +118,7 @@ const Settings = ({
               </select>
             </div>
             <div className="flex flex-col">
-              <label className="text-sm text-gray-900 dark:text-white font-medium whitespace-nowrap my-2">
+              <label className="text-sm text-gray-900 dark:text-white font-medium whitespace-nowrap mt-2">
                 LLM:
               </label>
               <div className="flex items-center gap-2">
@@ -146,16 +146,16 @@ const Settings = ({
                   {loadingModels ? '⟳' : '🔄'}
                 </button>
               </div>
-              <label className="text-sm text-gray-900 dark:text-white font-medium whitespace-nowrap my-2">
+              <label className="text-sm text-gray-900 dark:text-white font-medium whitespace-nowrap mb-2">
                 Number of Documents:
               </label>
               <input
                 type="number"
                 value={numOfDocs}
                 onChange={handleChangeK}
-                className="input mt-2"
+                className="input mb-2 bg-white dark:bg-[#1b2025]"
               />
-              <label className="text-sm text-gray-900 dark:text-white font-medium whitespace-nowrap my-2">
+              <label className="text-sm text-gray-900 dark:text-white font-medium whitespace-nowrap mb-2">
                 Type of Search:
               </label>
               <select
@@ -173,7 +173,7 @@ const Settings = ({
                 type="number"
                 value={historySize}
                 onChange={e => setHistorySize(parseInt(e.target.value))}
-                className="input"
+                className="input  bg-white dark:bg-[#1b2025]"
               />
             </div>
           </form>

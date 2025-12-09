@@ -13,17 +13,17 @@ ipcMain.handle('fetch', async (_, url: string, options?: RequestInit) => {
   }
 });
 
-function createWindow(): void {
-  console.log('Creating window...');
+function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
+    icon: path.join(__dirname, '../build/icons/icon.png'),
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      preload: path.join(__dirname, 'preload.js'),
-    },
-  });
+      preload: path.join(__dirname, 'preload.js')
+    }
+  })
 
   const isDev = process.env.NODE_ENV === 'development';
   console.log('NODE_ENV:', process.env.NODE_ENV, 'isDev:', isDev);
