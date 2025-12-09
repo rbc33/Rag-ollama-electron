@@ -5,6 +5,7 @@ import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
 import { RetrievalQAChain } from '@langchain/classic/chains';
 import * as pdfjs from 'pdfjs-dist';
 import * as mammoth from 'mammoth';
+import { VectorStoreRetriever } from '@langchain/core/vectorstores';
 
 // Configurar el worker de PDF.js explícitamente
 // Usamos un CDN para asegurar que el worker esté disponible en el navegador
@@ -14,6 +15,7 @@ pdfjs.GlobalWorkerOptions.workerSrc =
 class RAGService {
   private vectorStore: MemoryVectorStore | null = null;
   private chain: RetrievalQAChain | null = null;
+  private retriever: VectorStoreRetriever<MemoryVectorStore> | null = null;
   private embeddingModel: string;
   private llmModel: string;
   private baseUrl: string = 'http://localhost:11434';
@@ -120,14 +122,19 @@ class RAGService {
       model: this.llmModel,
       baseUrl: this.baseUrl,
     });
+    this.retriever = this.vectorStore.asRetriever({
+        searchType: this.searchtype,
+        k: this.k,
+        verbose: true,
+      })
 
     this.chain = RetrievalQAChain.fromLLM(
       model,
-      this.vectorStore.asRetriever({
-        searchType: this.searchtype,
-        k: this.k,
-      })
+      this.retriever,
+
+      
     );
+    console.log(this.retriever)
   }
 
   async query(question: string): Promise<string> {
@@ -135,7 +142,7 @@ class RAGService {
       throw new Error('No document loaded');
     }
 
-    const result = await this.chain.call({
+    const result = await this.chain.invoke({
       query: question,
     });
 
@@ -156,8 +163,24 @@ class RAGService {
     llms: string[];
   }> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/tags`);
-      const data = await response.json();
+      console.log('Fetching models from:', `${this.baseUrl}/api/tags`);
+      const url = `${this.baseUrl}/api/tags`;
+      let data;
+      
+      if (window.electronAPI?.fetch) {
+        const result = await window.electronAPI.fetch(url);
+        if (!result.ok) {
+          throw new Error(result.error || `HTTP error! status: ${result.status}`);
+        }
+        data = result.data;
+      } else {
+        const response = await fetch(url);
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        data = await response.json();
+      }
+      
       const models = data.models || [];
 
       // Categorize models (this is a simple heuristic)
@@ -177,9 +200,10 @@ class RAGService {
         }
       });
 
+      console.log('Models fetched successfully:', { embeddings, llms });
       return { embeddings, llms };
     } catch (error) {
-      console.error('Failed to fetch models:', error);
+      console.error('Failed to fetch models from', this.baseUrl, ':', error);
       return { embeddings: ['nomic-embed-text'], llms: ['llama2'] };
     }
   }

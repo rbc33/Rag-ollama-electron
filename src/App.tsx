@@ -18,6 +18,7 @@ function App() {
     embeddings: string[];
     llms: string[];
   }>({ embeddings: [], llms: [] });
+  const [historySize, setHistorySize] = useState(5);
   const [loadingModels, setLoadingModels] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(() => {
     const saved = localStorage.getItem('darkMode');
@@ -77,6 +78,14 @@ function App() {
   useEffect(() => {
     localStorage.setItem('chatHistory', JSON.stringify(chatHistory));
   }, [chatHistory]);
+
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      handleStop();
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = event.target.files?.[0];
@@ -142,7 +151,7 @@ function App() {
       } else {
         // Usar Ollama directamente sin RAG, manteniendo el contexto de la conversación
         const conversationContext = chatHistory
-          .slice(-5) // Mantener solo las últimas 5 interacciones para no sobrecargar
+          .slice(-1 * historySize) // Mantener solo las últimas 5 interacciones para no sobrecargar
           .map(entry => `Human: ${entry.question}\nAssistant: ${entry.answer}`)
           .join('\n\n');
 
@@ -150,28 +159,33 @@ function App() {
           ? `${conversationContext}\n\nHuman: ${currentQuery}\nAssistant:`
           : currentQuery;
 
-        const ollamaResponse = await fetch(
-          `${ragService.getBaseUrl()}/api/generate`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              model: llmModel,
-              prompt: fullPrompt,
-              stream: false,
-            }),
-            signal: controller.signal,
+        const url = `${ragService.getBaseUrl()}/api/generate`;
+        const options = {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: llmModel,
+            prompt: fullPrompt,
+            stream: false,
+          }),
+        };
+
+        if (window.electronAPI?.fetch) {
+          const response = await window.electronAPI.fetch(url, options);
+          if (!response.ok) {
+            throw new Error(response.error || 'Failed to get response from Ollama');
           }
-        );
-
-        if (!ollamaResponse.ok) {
-          throw new Error('Failed to get response from Ollama');
+          result = response.data.response;
+        } else {
+          const ollamaResponse = await fetch(url, { ...options, signal: controller.signal });
+          if (!ollamaResponse.ok) {
+            throw new Error('Failed to get response from Ollama');
+          }
+          const data = await ollamaResponse.json();
+          result = data.response;
         }
-
-        const data = await ollamaResponse.json();
-        result = data.response;
       }
 
       // Check abort before updating state
@@ -243,6 +257,8 @@ function App() {
             setEmbeddingModel={setEmbeddingModel}
             llmModel={llmModel}
             setLlmModel={setLlmModel}
+            historySize={historySize}
+            setHistorySize={setHistorySize}
           />
           <ToggleTheme onChange={() => toggleDarkMode()} checked={isDarkMode} />
         </div>

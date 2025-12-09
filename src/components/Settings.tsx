@@ -13,6 +13,8 @@ interface SettingsProps {
   };
   loadingModels: boolean;
   loadModels: () => void;
+  historySize: number;
+  setHistorySize: (size: number) => void;
 }
 
 const Settings = ({
@@ -23,6 +25,8 @@ const Settings = ({
   availableModels,
   loadingModels,
   loadModels,
+  historySize,
+  setHistorySize,
 }: SettingsProps) => {
   // const customStyles = {
   //   content: {
@@ -37,6 +41,9 @@ const Settings = ({
 
   const [modalIsOpen, setIsOpen] = useState(false);
   const [baseUrl, setBaseUrl] = useState(ragService.getBaseUrl());
+  const [numOfDocs, setNumOfDocs] = useState(ragService.getK());
+  const [searchType, setSearchType] = useState(ragService.getSearchType());
+
 
   function openModal() {
     setIsOpen(true);
@@ -49,6 +56,25 @@ const Settings = ({
   function closeModal() {
     setIsOpen(false);
   }
+  const handleChangeK = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newK = parseInt(e.target.value);
+    if (!isNaN(newK)) {
+      ragService.setK(newK);
+      setNumOfDocs(newK);
+    }
+  };
+  const handleChangeSearchType = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const newSearchType = e.target.value as 'mmr' | 'similarity';
+    ragService.setSearchType(newSearchType);
+    setSearchType(newSearchType);
+  };
+
+  const handleChangeBaseUrl = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newBaseUrl = e.target.value;
+    ragService.setBaseUrl(newBaseUrl);
+    setBaseUrl(newBaseUrl);
+  }
+
 
   return (
     <div className="bg-white dark:bg-gray-800">
@@ -56,7 +82,7 @@ const Settings = ({
         ⚙️
       </button>
       <Modal
-        className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-[50vw] h-[65vh] bg-white dark:bg-gray-800 p-5 rounded-lg"
+        className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-[50vw] h-[65vh] bg-white dark:bg-gray-800 p-5 rounded-lg overflow-y-auto"
         isOpen={modalIsOpen}
         onAfterOpen={afterOpenModal}
         onRequestClose={closeModal}
@@ -73,7 +99,7 @@ const Settings = ({
             <input
               className="input mt-2"
               value={baseUrl}
-              onChange={e => setBaseUrl(e.target.value)}
+              onChange={handleChangeBaseUrl}
             />
             <div className="flex flex-col gap-2 mt-2">
               <label className="text-sm text-gray-900 dark:text-white font-medium whitespace-nowrap">
@@ -108,10 +134,14 @@ const Settings = ({
                   ))}
                 </select>
                 <button
-                  onClick={loadModels}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    loadModels();
+                  }}
                   disabled={loadingModels}
                   className="bg-transparent border border-gray-300 dark:border-gray-500 text-gray-900 dark:text-white cursor-pointer px-2.5 py-1.5 rounded-md transition-all duration-300 hover:bg-gray-200 dark:hover:bg-green-600 hover:border-green-500 hover:text-green-600 disabled:opacity-50 disabled:cursor-not-allowed text-base mt-2"
                   title="Refresh models"
+                  type="button"
                 >
                   {loadingModels ? '⟳' : '🔄'}
                 </button>
@@ -121,25 +151,30 @@ const Settings = ({
               </label>
               <input
                 type="number"
-                value={ragService.getK()}
-                onChange={e => ragService.setK(parseInt(e.target.value))}
+                value={numOfDocs}
+                onChange={handleChangeK}
                 className="input mt-2"
               />
               <label className="text-sm text-gray-900 dark:text-white font-medium whitespace-nowrap my-2">
                 Type of Search:
               </label>
               <select
-                value={ragService.getSearchType()}
-                onChange={e =>
-                  ragService.setSearchType(
-                    e.target.value as 'mmr' | 'similarity'
-                  )
-                }
+                value={searchType}
+                onChange={handleChangeSearchType}
                 className="bg-white dark:bg-[#1b2025] border border-gray-300 dark:border-gray-500 text-gray-900 dark:text-white text-sm cursor-pointer px-2.5 py-1.5 rounded-md transition-all duration-300 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/25 w-[50%]"
               >
                 <option value="similarity">Similarity</option>
                 <option value="mmr">MMR</option>
               </select>
+              <label className="text-sm text-gray-900 dark:text-white font-medium whitespace-nowrap my-2">
+                History Size:
+              </label>
+              <input
+                type="number"
+                value={historySize}
+                onChange={e => setHistorySize(parseInt(e.target.value))}
+                className="input"
+              />
             </div>
           </form>
         </div>
