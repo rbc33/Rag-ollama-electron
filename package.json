@@ -49,11 +49,17 @@
       "target": [
         {
           "target": "dmg",
-          "arch": ["x64", "arm64"]
+          "arch": [
+            "x64",
+            "arm64"
+          ]
         },
         {
           "target": "zip",
-          "arch": ["x64", "arm64"]
+          "arch": [
+            "x64",
+            "arm64"
+          ]
         }
       ]
     },
@@ -74,16 +80,21 @@
     },
     "linux": {
       "desktop": {
-    "entry": "build/linux.desktop"
-  },
+        "entry": "build/linux.desktop"
+      },
       "target": [
         {
           "target": "deb",
-          "arch": ["x64", "arm64"]
+          "arch": [
+            "x64",
+            "arm64"
+          ]
         },
         {
           "target": "AppImage",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icons",
@@ -94,7 +105,7 @@
     "deb": {
       "depends": [
         "libgtk-3-0",
-        "libnotify4", 
+        "libnotify4",
         "libnss3",
         "libxss1",
         "libxtst6",
@@ -118,13 +129,19 @@
       "allowToChangeInstallationDirectory": true
     }
   },
-  "keywords": ["rag", "ollama", "langchain", "ai", "electron"],
+  "keywords": [
+    "rag",
+    "ollama",
+    "langchain",
+    "ai",
+    "electron"
+  ],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
     "@langchain/classic": "^1.0.5",
-    "@langchain/community": "^1.0.6",
+    "@langchain/community": "^1.1.0",
     "@langchain/core": "^1.1.2",
     "@langchain/ollama": "^1.0.3",
     "@langchain/textsplitters": "^1.0.1",

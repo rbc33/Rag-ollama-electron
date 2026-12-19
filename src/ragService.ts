@@ -108,6 +108,63 @@ class RAGService {
       docs = await textSplitter.splitDocuments(docs);
     }
 
+    await this.initializeChain(docs);
+  }
+
+  async loadUrl(url: string): Promise<void> {
+    let text = '';
+    try {
+      let responseText = '';
+      if (window.electronAPI?.fetch) {
+        const result = await window.electronAPI.fetch(url);
+        if (!result.ok) {
+          throw new Error(
+            result.error || `HTTP error! status: ${result.status}`
+          );
+        }
+        // Assuming the data is the HTML string
+        responseText =
+          typeof result.data === 'string'
+            ? result.data
+            : JSON.stringify(result.data);
+      } else {
+        const response = await fetch(url);
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        responseText = await response.text();
+      }
+
+      // Parse HTML to extract text
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(responseText, 'text/html');
+
+      // Basic cleanup: remove scripts and styles
+      const scripts = doc.querySelectorAll('script, style');
+      scripts.forEach(script => script.remove());
+
+      text = doc.body.innerText || doc.body.textContent || '';
+      // clean up extra whitespace
+      text = text.replace(/\s+/g, ' ').trim();
+    } catch (error) {
+      console.error('Failed to load URL:', error);
+      throw error;
+    }
+
+    if (!text) {
+      throw new Error('No content found at the URL');
+    }
+
+    const textSplitter = new RecursiveCharacterTextSplitter({
+      chunkSize: 1000,
+      chunkOverlap: 200,
+    });
+    const docs = await textSplitter.createDocuments([text]);
+
+    await this.initializeChain(docs);
+  }
+
+  private async initializeChain(docs: any[]): Promise<void> {
     // Create embeddings
     const embeddings = new OllamaEmbeddings({
       model: this.embeddingModel,
@@ -123,18 +180,13 @@ class RAGService {
       baseUrl: this.baseUrl,
     });
     this.retriever = this.vectorStore.asRetriever({
-        searchType: this.searchtype,
-        k: this.k,
-        verbose: true,
-      })
+      searchType: this.searchtype,
+      k: this.k,
+      verbose: true,
+    });
 
-    this.chain = RetrievalQAChain.fromLLM(
-      model,
-      this.retriever,
-
-      
-    );
-    console.log(this.retriever)
+    this.chain = RetrievalQAChain.fromLLM(model, this.retriever);
+    console.log('Chain initialized with retriever:', this.retriever);
   }
 
   async query(question: string): Promise<string> {
@@ -153,6 +205,12 @@ class RAGService {
     return this.chain !== null;
   }
 
+  reset(): void {
+    this.vectorStore = null;
+    this.chain = null;
+    this.retriever = null;
+  }
+
   updateModels(embeddingModel: string, llmModel: string): void {
     this.embeddingModel = embeddingModel;
     this.llmModel = llmModel;
@@ -166,11 +224,13 @@ class RAGService {
       console.log('Fetching models from:', `${this.baseUrl}/api/tags`);
       const url = `${this.baseUrl}/api/tags`;
       let data;
-      
+
       if (window.electronAPI?.fetch) {
         const result = await window.electronAPI.fetch(url);
         if (!result.ok) {
-          throw new Error(result.error || `HTTP error! status: ${result.status}`);
+          throw new Error(
+            result.error || `HTTP error! status: ${result.status}`
+          );
         }
         data = result.data;
       } else {
@@ -180,7 +240,7 @@ class RAGService {
         }
         data = await response.json();
       }
-      
+
       const models = data.models || [];
 
       // Categorize models (this is a simple heuristic)

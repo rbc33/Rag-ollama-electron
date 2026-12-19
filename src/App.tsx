@@ -9,6 +9,9 @@ Modal.setAppElement('#root');
 
 function App() {
   const [file, setFile] = useState<File | null>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [isUrlModalOpen, setIsUrlModalOpen] = useState(false);
+  const [urlInput, setUrlInput] = useState('');
 
   const [promt, setPromt] = useState('');
   const [loading, setLoading] = useState(false);
@@ -91,6 +94,19 @@ function App() {
     const selectedFile = event.target.files?.[0];
     if (selectedFile) {
       setFile(selectedFile);
+      setUrl(null);
+      ragService.reset();
+    }
+  };
+
+  const handleUrlSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (urlInput.trim()) {
+      setUrl(urlInput.trim());
+      setFile(null);
+      ragService.reset();
+      setIsUrlModalOpen(false);
+      setUrlInput('');
     }
   };
 
@@ -137,10 +153,14 @@ function App() {
     try {
       let result: string;
 
-      if (file) {
+      if (file || url) {
         // Usar RAG si hay archivo cargado
         if (!ragService.isReady()) {
-          await ragService.loadDocument(file);
+          if (file) {
+            await ragService.loadDocument(file);
+          } else if (url) {
+            await ragService.loadUrl(url);
+          }
         }
         // Check abort after long operation
         if (controller.signal.aborted)
@@ -175,11 +195,16 @@ function App() {
         if (window.electronAPI?.fetch) {
           const response = await window.electronAPI.fetch(url, options);
           if (!response.ok) {
-            throw new Error(response.error || 'Failed to get response from Ollama');
+            throw new Error(
+              response.error || 'Failed to get response from Ollama'
+            );
           }
           result = response.data.response;
         } else {
-          const ollamaResponse = await fetch(url, { ...options, signal: controller.signal });
+          const ollamaResponse = await fetch(url, {
+            ...options,
+            signal: controller.signal,
+          });
           if (!ollamaResponse.ok) {
             throw new Error('Failed to get response from Ollama');
           }
@@ -266,6 +291,44 @@ function App() {
 
       <Chat chatHistory={chatHistory} isLoading={loading} />
 
+      <Modal
+        isOpen={isUrlModalOpen}
+        onRequestClose={() => setIsUrlModalOpen(false)}
+        className="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-white dark:bg-gray-800 p-6 rounded-lg shadow-xl border border-gray-200 dark:border-gray-700 w-96 max-w-[90vw]"
+        overlayClassName="fixed inset-0 bg-black bg-opacity-50 z-50 transition-opacity"
+        contentLabel="Add URL Modal"
+      >
+        <h2 className="text-lg font-semibold mb-4 text-gray-900 dark:text-white">
+          Add Web Page Link
+        </h2>
+        <form onSubmit={handleUrlSubmit} className="flex flex-col gap-4">
+          <input
+            type="url"
+            placeholder="https://example.com"
+            value={urlInput}
+            onChange={e => setUrlInput(e.target.value)}
+            className="input bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white border border-gray-300 dark:border-gray-600 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            autoFocus
+            required
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsUrlModalOpen(false)}
+              className="px-4 py-2 text-sm text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 text-sm text-white bg-blue-500 hover:bg-blue-600 rounded transition"
+            >
+              Add Link
+            </button>
+          </div>
+        </form>
+      </Modal>
+
       <div className="border-t border-gray-200 dark:border-gray-700 py-5 bg-white dark:bg-gray-800 px-5">
         <div className="max-w-full mx-auto">
           <div className="flex items-center justify-between p-4 bg-gray-100 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-xl mb-4">
@@ -276,6 +339,13 @@ function App() {
                 title="Attach document"
               >
                 📎
+              </button>
+              <button
+                className="bg-transparent border border-gray-300 dark:border-gray-500 rounded-lg px-3 py-2 cursor-pointer text-lg transition-all duration-300 hover:bg-gray-200 dark:hover:bg-gray-600"
+                onClick={() => setIsUrlModalOpen(true)}
+                title="Add link"
+              >
+                🔗
               </button>
               <input
                 id="file-input"
@@ -291,8 +361,28 @@ function App() {
                   </span>
                   <button
                     className="bg-transparent border-none text-red-500 cursor-pointer text-lg w-5 h-5 rounded-full flex items-center justify-center transition-colors duration-300 hover:bg-red-500 hover:text-white"
-                    onClick={() => setFile(null)}
+                    onClick={() => {
+                      setFile(null);
+                      ragService.reset();
+                    }}
                     title="Remove file"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+              {url && (
+                <div className="flex items-center gap-2 bg-white dark:bg-gray-600 border border-gray-300 dark:border-gray-500 rounded-2xl px-3 py-1.5 text-sm text-gray-900 dark:text-white">
+                  <span className="max-w-48 overflow-hidden text-ellipsis whitespace-nowrap">
+                    {url}
+                  </span>
+                  <button
+                    className="bg-transparent border-none text-red-500 cursor-pointer text-lg w-5 h-5 rounded-full flex items-center justify-center transition-colors duration-300 hover:bg-red-500 hover:text-white"
+                    onClick={() => {
+                      setUrl(null);
+                      ragService.reset();
+                    }}
+                    title="Remove link"
                   >
                     ×
                   </button>
